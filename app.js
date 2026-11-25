@@ -115,7 +115,6 @@ const ICONS = {
   rotateCcw: lucide('<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/>'),
   calendarPlus: lucide('<path d="M8 2v4"/><path d="M16 2v4"/><path d="M21 13V6a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h8"/><path d="M3 10h18"/><path d="M16 19h6"/><path d="M19 16v6"/>'),
   check: lucide('<path d="M20 6 9 17l-5-5"/>'),
-  skipForward: lucide('<polygon points="5 4 15 12 5 20 5 4"/><line x1="19" x2="19" y1="5" y2="19"/>'),
   eye: lucide('<path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/><circle cx="12" cy="12" r="3"/>'),
   eyeClosed: lucide('<path d="m15 18-.722-3.25"/><path d="M2 8a10.645 10.645 0 0 0 20 0"/><path d="m20 15-1.726-2.05"/><path d="m4 15 1.726-2.05"/><path d="m9 18 .722-3.25"/>'),
   settings2: lucide('<path d="M20 7h-9"/><path d="M14 17H5"/><circle cx="17" cy="17" r="3"/><circle cx="7" cy="7" r="3"/>'),
@@ -292,7 +291,6 @@ const stack = []; // pages browsed into: { title, key, at }, the libraries first
 let playing = null; // { item, session, hls }
 let osdTimer;
 let seekTo = null; // where Left, Right, Rew and FF are taking playback, until it seeks there
-let seekFrom; // and where they started from
 let seekTimer;
 
 // A title set as a poster sets it: a lead-in small on a line of its own, either everything up to
@@ -1179,9 +1177,8 @@ function play(item, fromStart, viaPlex) {
     () => (p.tracks = [])
   );
   // The intro's range and where the credits start, in seconds: Plex's markers, else what
-  // scan.py found, else the show's learned intro till either comes. Up Next needs the episode after.
+  // scan.py found. Up Next needs the episode after.
   if (item.type === 'episode') {
-    p.intro = JSON.parse(localStorage.getItem(introKey(item)) || 'null');
     full.then((f) => {
       const of = (type) => (f.Marker || []).filter((x) => x.type === type)[0];
       const m = of('intro');
@@ -1192,7 +1189,7 @@ function play(item, fromStart, viaPlex) {
     getJson(MARKERS).then((all) => {
       const s = all[item.ratingKey];
       if (!s) return;
-      if (!p.marker && s[0] != null) p.scanned = p.intro = [s[0], s[1]];
+      if (!p.marker && s[0] != null) p.intro = [s[0], s[1]];
       if (p.credits == null && s[2] != null) p.credits = s[2];
     }, () => {});
     nextEpisode(item).then((n) => (p.next = n), () => {});
@@ -1499,15 +1496,6 @@ function cardMenu(item, card) {
   const row = { text: on ? 'Mark as Watched' : 'Mark as Unwatched', icon: on ? 'eye' : 'eyeClosed' };
   row.pick = () => markWatched(item, on, card);
   const rows = [row];
-  // A show, or a season or episode of one, whose intro was learned can forget it, so the next
-  // skip early in an episode learns it afresh.
-  const intro = introKey(item);
-  if (localStorage.getItem(intro)) {
-    rows.push({ text: 'Forget Intro', icon: 'skipForward', pick: () => {
-      localStorage.removeItem(intro);
-      closeMenu();
-    } });
-  }
   // A film or episode left partway can also start over, where OK resumes it or opens its page.
   if (item.Media && item.viewOffset > 0) {
     rows.unshift({ text: 'Play from Start', icon: 'rotateCcw', pick: () => {
@@ -1718,7 +1706,6 @@ function playerKey(k) {
   if (k === 'up' || k === 'subs') return subtitleMenu();
   // OK takes the offer showing, Skip Intro or Up Next; Play/Pause still pauses.
   if (k === 'enter' && playing.offer === 'intro') {
-    playing.skipped = { at: Date.now(), range: playing.intro };
     v.currentTime = playing.intro[1];
     return offer('');
   }
@@ -1735,12 +1722,10 @@ function playerKey(k) {
   // Presses add up on the clock and seek once they stop: every seek of a file straight off the
   // server waits on the network, so seeking on each press makes the presses queue.
   if (jump) {
-    if (seekTo == null) seekFrom = v.currentTime;
     seekTo = Math.max(0, Math.min((seekTo != null ? seekTo : v.currentTime) + jump, v.duration || Infinity));
     clearTimeout(seekTimer);
     seekTimer = setTimeout(() => {
       v.currentTime = seekTo;
-      learnFrom(seekFrom, seekTo);
       seekTo = null;
     }, 600);
   }
@@ -1751,16 +1736,10 @@ function playerKey(k) {
 // ponytail: the NAS's address fixed; a setting if it moves.
 const MARKERS = 'http://192.168.1.16:8090/markers.json';
 
-// Skip Intro: shown while playback is inside the intro's range, which OK then jumps past.
-// Without Plex's markers or scan.py's, a show's range is learned once from its episodes: its first seek
-// forward early on (learnIntro()) saves it under "intro:<show's ratingKey>". After that only a
-// seek just after Skip Intro changes it, so scrubbing past an intro by hand leaves it be, and
-// Forget Intro on a card's menu (cardMenu()) clears it. It's only offered, never skipped to.
-const INTRO = 'intro:';
-const introKey = (a) => INTRO + (a.type === 'show' ? a.ratingKey : a.type === 'season' ? a.parentRatingKey : a.grandparentRatingKey);
-
-// Up Next: shown from where the credits start, which OK leaves for the next episode. Like Skip
-// Intro, only offered. offer() puts `text` on the key OK presses over the picture, or hides it.
+// Skip Intro: shown while playback is inside the intro's range, which OK then jumps past. Up
+// Next: shown from where the credits start, which OK leaves for the next episode. Both are only
+// offered, never taken on their own. offer() puts `text` on the key OK presses over the
+// picture, or hides it.
 function offer(text) {
   const o = $('offer');
   o.classList.toggle('in', !!text);
@@ -1776,29 +1755,6 @@ function offers() {
   if (now === p.offer) return;
   p.offer = now;
   offer(now === 'intro' ? 'Skip Intro' : now === 'next' ? 'Up Next: ' + heading(p.next)[1] : '');
-}
-
-// The intro range, in seconds, a seek from `from` to `to` teaches, while the show has none
-// (`known` false): forward, from inside the first 10 minutes and at most 3 long. Within 10 s of
-// pressing Skip Intro, which jumped over `skipped`, it's a correction instead: the same start,
-// the end where the seek landed. null teaches nothing. ponytail: one range a show; a cold open
-// that varies by episode misses.
-function learnIntro(from, to, skipped, known) {
-  if (skipped) return to > skipped[0] ? [skipped[0], to] : null;
-  if (known) return null;
-  return to > from && from < 600 && to - from <= 180 ? [from, to] : null;
-}
-
-function learnFrom(from, to) {
-  const p = playing;
-  if (!p || p.item.type !== 'episode') return;
-  const r = learnIntro(from, to, p.skipped && Date.now() - p.skipped.at < 10000 ? p.skipped.range : null, !!p.intro);
-  if (!r) return;
-  p.skipped = null;
-  if (!p.marker && !p.scanned) p.intro = r;
-  try {
-    localStorage.setItem(introKey(p.item), JSON.stringify(r));
-  } catch (e) {} // ponytail: storage full of subtitles, the show goes unlearned
 }
 
 // The sign-in screen: a message, the code if any, and buttons to choose from, the first focused.
@@ -2333,4 +2289,4 @@ function boot() {
 }
 
 if (typeof document !== 'undefined') boot();
-if (typeof module === 'object') module.exports = { cfg, url, stream, heading, clock, candidates, recentFolders, oneEachShow, nextAfter, upNext, label, timeline, facts, credits, nearest, letterOf, fold, matchesWord, windowOf, sameColumn, parseCues, cuesAt, cueSpan, textStreams, rankFound, oldestSubtitle, keepSubtitles, resumable, titleLines, watched, canMarkWatched, setWatched, lifeLine, learnIntro, RECENT, ADDED };
+if (typeof module === 'object') module.exports = { cfg, url, stream, heading, clock, candidates, recentFolders, oneEachShow, nextAfter, upNext, label, timeline, facts, credits, nearest, letterOf, fold, matchesWord, windowOf, sameColumn, parseCues, cuesAt, cueSpan, textStreams, rankFound, oldestSubtitle, keepSubtitles, resumable, titleLines, watched, canMarkWatched, setWatched, lifeLine, RECENT, ADDED };

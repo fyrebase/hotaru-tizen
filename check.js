@@ -1,6 +1,6 @@
 // Run with `node check.js`: the playback choice and labels, away from any DOM or Plex server.
 const assert = require('assert');
-const { cfg, url, stream, heading, clock, candidates, recentFolders, oneEachShow, nextAfter, upNext, label, timeline, facts, credits, nearest, letterOf, fold, matchesWord, windowOf, sameColumn, parseCues, cuesAt, cueSpan, textStreams, rankFound, oldestSubtitle, keepSubtitles, resumable, titleLines, watched, canMarkWatched, setWatched, lifeLine, learnIntro, RECENT, ADDED } = require('./app.js');
+const { cfg, url, stream, heading, clock, candidates, recentFolders, oneEachShow, nextAfter, upNext, label, timeline, facts, credits, nearest, letterOf, fold, matchesWord, windowOf, sameColumn, parseCues, cuesAt, cueSpan, textStreams, rankFound, oldestSubtitle, keepSubtitles, resumable, titleLines, watched, canMarkWatched, setWatched, lifeLine, RECENT, ADDED } = require('./app.js');
 
 Object.assign(cfg, { server: 'http://plex:32400', token: 't' });
 const item = (container, codec, audio, profile) => ({
@@ -288,15 +288,3 @@ const life = lifeLine({ bornAt: '1979-04-04', diedAt: '2008-01-22', birthPlace: 
 assert.ok(/^Born .*4.* 1979 in Perth, Western Australia, Australia · Died .*22.* 2008$/.test(life), life);
 assert.equal(lifeLine({ birthPlace: 'Boston' }), 'Born in Boston');
 assert.equal(lifeLine({}), '');
-
-// Intros: a seek forward early on teaches the range; a long one, a late one or one back doesn't.
-assert.deepEqual(learnIntro(30, 95), [30, 95]);
-assert.equal(learnIntro(30, 400), null);
-assert.equal(learnIntro(700, 760), null);
-assert.equal(learnIntro(95, 30), null);
-// Once the show has one, a seek by hand leaves it be.
-assert.equal(learnIntro(30, 95, null, true), null);
-// Just after Skip Intro over [30, 95], a seek either way moves the end and keeps the start.
-assert.deepEqual(learnIntro(95, 105, [30, 95], true), [30, 105]);
-assert.deepEqual(learnIntro(95, 85, [30, 95]), [30, 85]);
-assert.equal(learnIntro(95, 20, [30, 95]), null);
