@@ -120,6 +120,7 @@ const ICONS = {
   settings2: lucide('<path d="M20 7h-9"/><path d="M14 17H5"/><circle cx="17" cy="17" r="3"/><circle cx="7" cy="7" r="3"/>'),
   monitorPlay: lucide('<path d="M15.033 9.44a.647.647 0 0 1 0 1.12l-4.065 2.352a.645.645 0 0 1-.968-.56V7.648a.645.645 0 0 1 .967-.56z"/><path d="M12 17v4"/><path d="M8 21h8"/><rect x="2" y="3" width="20" height="14" rx="2"/>'),
   captions: lucide('<rect width="18" height="14" x="3" y="5" rx="2" ry="2"/><path d="M7 15h4M15 15h2M7 11h2M13 11h4"/>'),
+  trash: lucide('<path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/>'),
   server: lucide('<rect width="20" height="8" x="2" y="2" rx="2" ry="2"/><rect width="20" height="8" x="2" y="14" rx="2" ry="2"/><path d="M6 6h.01M6 18h.01"/>')
 };
 
@@ -892,14 +893,19 @@ function filter() {
   if (!v) return;
   const q = fold($('search').value.trim());
   v.shown = q ? v.all.filter((e) => matchesWord(e.find, q)) : v.all;
-  const firsts = {};
-  v.shown.forEach((e, i) => {
-    if (e.letter && firsts[e.letter] == null) firsts[e.letter] = i;
-  });
-  letters(firsts);
+  drawStrip();
   status(v.shown.length ? '' : 'No titles match');
   $('grid').scrollTop = 0;
   virtDraw();
+}
+
+// The strip for the cards the search leaves: each letter's first.
+function drawStrip() {
+  const firsts = {};
+  virt.shown.forEach((e, i) => {
+    if (e.letter && firsts[e.letter] == null) firsts[e.letter] = i;
+  });
+  letters(firsts);
 }
 
 // A page of nothing but cards keeps in the page only those within a screen of what shows, or of
@@ -944,13 +950,18 @@ function virtCard(nth) {
   if (!e) return null;
   if (!v.cards[nth]) {
     const card = (v.cards[nth] = cardFor(e.item, false, true));
-    card.nth = nth;
     if (e.letter) card.dataset.letter = e.letter;
-    card.style.left = (100 / v.cols) * (nth % v.cols) + '%';
-    card.style.top = Math.floor(nth / v.cols) * v.rowH + 'px';
+    place(card, nth);
     v.box.append(card);
   }
   return v.cards[nth];
+}
+
+// A windowed grid's card at `nth` in the list, by its row and column.
+function place(card, nth) {
+  card.nth = nth;
+  card.style.left = (100 / virt.cols) * (nth % virt.cols) + '%';
+  card.style.top = Math.floor(nth / virt.cols) * virt.rowH + 'px';
 }
 
 // The cards to have with the page scrolled to `top`, as [from, to) in the list: the rows on a
@@ -1503,6 +1514,7 @@ function cardMenu(item, card) {
       play(item, true);
     } });
   }
+  rows.push({ text: 'Delete', icon: 'trash', pick: (e) => deleteItem(item, card, e.currentTarget) });
   showMenu(label(item)[0], rows);
   // Over the page dimmed, under the card's own art: a copy, already loaded, so no fade.
   const art = card.querySelector('.art').cloneNode(true);
@@ -1530,6 +1542,78 @@ function markWatched(item, on, card) {
       remember(top);
       show(top).then(() => status("Couldn't mark it: " + e.message));
     });
+}
+
+// Deletes the item and its files from the server, on a second press, as Sign out asks; moving
+// off the row forgets the first. A show or season says how many episodes go with it. The page
+// drops its card; Plex refuses unless the server allows media deletion and this is its owner.
+function deleteItem(item, card, b) {
+  if (deleting) return;
+  if (!b.dataset.sure) {
+    b.dataset.sure = 1;
+    b.classList.add('danger');
+    b.lastChild.textContent = item.leafCount ? 'Delete ' + plural(item.leafCount, 'Episode') + '?' : 'Confirm Delete';
+    b.onblur = () => {
+      delete b.dataset.sure;
+      b.classList.remove('danger');
+      b.lastChild.textContent = 'Delete';
+    };
+    return;
+  }
+  // The menu stays up, deaf to keys, a ring turning in the row, until Plex answers.
+  deleting = true;
+  b.replaceChild(el('i', 'ring'), b.firstChild);
+  b.lastChild.textContent = 'Deleting\u2026';
+  const done = () => {
+    deleting = false;
+    b.onblur = null;
+    closeMenu();
+  };
+  fetch(url('/library/metadata/' + item.ratingKey), { method: 'DELETE' })
+    .then((r) => {
+      if (r.status === 401 || r.status === 403) throw new Error('turn on Allow media deletion in the server\'s settings');
+      if (!r.ok) throw new Error('Plex answered ' + r.status);
+      done();
+      changes++;
+      dropCard(card);
+    })
+    .catch((e) => {
+      done();
+      status("Couldn't delete it: " + e.message);
+    });
+}
+let deleting = false;
+
+// A deleted item's card out of the page, those after it moving up one, and focus on the one now
+// in its place, or the one before at the end. The page's listing is fetched afresh on coming
+// back to it, as `changes` has moved on.
+// ponytail: a heading left over nothing stays (a season's last episode in all of a show's, a
+// home row's last card) until the page is next shown; remove it with its card if that grates.
+function dropCard(card) {
+  const v = virt;
+  let next;
+  if (v && card.nth != null) {
+    const n = card.nth;
+    v.all.splice(v.all.indexOf(v.shown[n]), 1);
+    if (v.shown !== v.all) v.shown.splice(n, 1);
+    const cards = {};
+    Object.keys(v.cards).forEach((key) => {
+      const c = v.cards[key];
+      const i = Number(key);
+      if (i === n) return c.remove();
+      place(c, i > n ? i - 1 : i);
+      cards[c.nth] = c;
+    });
+    v.cards = cards;
+    v.box.style.height = Math.ceil(v.shown.length / v.cols) * v.rowH + 'px';
+    if ($('grid').classList.contains('indexed')) drawStrip();
+    virtSync();
+    next = virtCard(Math.min(n, v.shown.length - 1));
+  } else {
+    next = [card.nextElementSibling, card.previousElementSibling].filter((c) => c && c.classList.contains('card'))[0];
+    card.remove();
+  }
+  focusStill(next || focusables()[0]);
 }
 
 // Up (S on a keyboard): Off, the item's subtitle tracks, and a search of OpenSubtitles, over the
@@ -1615,6 +1699,7 @@ function closeMenu() {
 
 // Up and Down move through the list, OK picks, Back or S closes it; playback carries on.
 function menuKey(k) {
+  if (deleting) return;
   const rows = Array.from($('menu-list').querySelectorAll('button'));
   const at = rows.indexOf(document.activeElement);
   const next = rows[at + ({ up: -1, down: 1 }[k] || 0)];

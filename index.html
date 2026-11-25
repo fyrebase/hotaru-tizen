@@ -185,7 +185,8 @@
   /* A windowed grid (virtualGrid() in app.js): a box as tall as all its cards, each placed in it
      by its row and column, so only those near view need be in the page. */
   .virtual { flex: 0 0 100%; position: relative; }
-  .virtual .card { position: absolute; }
+  /* Sliding to their new places when one before them is deleted (dropCard() in app.js). */
+  .virtual .card { position: absolute; transition: transform .15s, left .3s, top .3s; }
   .corner {
     position: absolute; top: 12px; right: 12px; z-index: 3; width: 48px; height: 48px; box-sizing: border-box;
     padding: 8px; border-radius: 10px; opacity: 0; transition: opacity .15s; color: rgba(255, 255, 255, .45);
@@ -305,6 +306,13 @@
     outline: none; background: none; color: rgba(255, 255, 255, .45); font: inherit; text-align: left;
   }
   #menu-list button.on { color: rgba(255, 255, 255, .85); }
+  /* Delete's second press (deleteItem() in app.js), and the ring that takes its icon's place
+     while Plex deletes: the spinner's, at the icon's size. */
+  #menu-list button.danger { color: hsl(0, 75%, 62%); }
+  #menu-list .ring {
+    display: inline-block; width: 28px; height: 28px; margin: 0 16px -4px 0; box-sizing: border-box; border-radius: 50%;
+    border: 3px solid currentColor; border-right-color: transparent; animation: spin .8s linear infinite;
+  }
   #menu-list button:focus { box-shadow: 0 0 0 4px rgba(255, 255, 255, .85); }
   #menu-list svg { width: 28px; height: 28px; margin: 0 16px -4px 0; visibility: hidden; }
   #menu-list .on svg, #menu-list .icon svg { visibility: visible; }
