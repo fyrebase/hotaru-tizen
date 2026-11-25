@@ -8,6 +8,6 @@
   "keys": ["MediaPlayPause", "MediaPlay", "MediaPause", "MediaStop", "MediaRewind", "MediaFastForward"],
   "scripts": {
     "check": "node check.js",
-    "serve": "npx serve --cors -l 8081"
+    "serve": "pnpm dlx serve --cors -l 8081"
   }
 }
