@@ -1,6 +1,6 @@
 # Hotaru for Samsung TVs
 
-A Samsung TV app that browses and plays a Plex server: the TV counterpart of the macOS app in `../hotaru`. `app.js` is the whole app, `index.html` its markup and styles, `package.json` the TizenBrew module manifest, `config.xml` the manifest of the standalone `.wgt` that Apps2Samsung installs, and `check.js` the one test. It runs two ways: as a TizenBrew module, or installed on its own through Apps2Samsung (see Publishing to the TV).
+A Samsung TV app that browses and plays a Plex server: the TV counterpart of the macOS app in `../hotaru`. `app.js` is the whole app, `index.html` its markup and styles, `package.json` the TizenBrew module manifest, `config.xml` the manifest of the standalone `.wgt` that Apps2Samsung installs, and `check.js` the app's one test. `scan.py` and `serve-markers.js` find and serve episodes' intros and credits (see Intros and credits). It runs two ways: as a TizenBrew module, or installed on its own through Apps2Samsung (see Publishing to the TV).
 
 ## Working here
 
@@ -9,6 +9,10 @@ A Samsung TV app that browses and plays a Plex server: the TV counterpart of the
 - How the app looks and moves, and why, is in `DESIGN.md`. Its rules come from the Mac app's `../hotaru/DESIGN.md`, and the Plex API usage from its `src/plex.rs`: port from there before inventing.
 - A `ponytail:` comment marks a deliberate shortcut and names its ceiling and the way past it.
 - Run `node check.js` after changing anything it exercises: it covers the pure functions `app.js` exports.
+
+## Intros and credits
+
+Plex finds intros and credits only with Plex Pass, which the server doesn't have, so `scan.py` finds them and the app reads them from the NAS (`MARKERS` in `app.js`) for Skip Intro and Up Next. Run it on the Mac: `python3 scan.py` scans the shows listed in the NAS's `/Volumes/media/hotaru/shows.txt` and updates `markers.json` beside it; `python3 scan.py --check` after changing it. It reads the media share mounted at `/Volumes/media` and the Plex token from the Keychain (`hotaru-plex-token`), and keeps each episode's scan in `~/Library/Caches/hotaru-scan`, so a rerun only reads new episodes. The NAS serves the file with `serve-markers.js`, copied into that folder and started at boot by DSM's Task Scheduler. Scanning only reads the library.
 
 ## Testing in a desktop browser
 

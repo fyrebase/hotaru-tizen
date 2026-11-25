@@ -42,8 +42,7 @@ async function list(path) {
 // a season's last is it of the whole show, hundreds for a long one, as the Mac app always asks.
 async function upNext(ep) {
   if (!ep.grandparentRatingKey || !ep.viewCount || ep.viewOffset) return ep;
-  const eps = (path) => list('/library/metadata/' + path).catch(() => []);
-  const next = (ep.parentRatingKey && nextAfter(await eps(ep.parentRatingKey + '/children'), ep)) || nextAfter(await eps(ep.grandparentRatingKey + '/allLeaves'), ep);
+  const next = await nextEpisode(ep);
   if (!next) return ep;
   return Object.assign(next, { thumb: ep.thumb, label: ep.label, sub: 'Next: ' + heading(next)[1] });
 }
@@ -60,6 +59,12 @@ function label(item) {
 
 // Wrapped text never ends on a lone word (DESIGN.md): the last two words share a no-break space.
 const noOrphan = (text) => text.replace(/ (\S+)$/, '\u00a0$1');
+
+// The episode after `ep`, or null after the show's last.
+async function nextEpisode(ep) {
+  const eps = (path) => list('/library/metadata/' + path).catch(() => []);
+  return (ep.parentRatingKey && nextAfter(await eps(ep.parentRatingKey + '/children'), ep)) || nextAfter(await eps(ep.grandparentRatingKey + '/allLeaves'), ep);
+}
 
 function nextAfter(eps, ep) {
   const at = eps.findIndex((e) => e.ratingKey === ep.ratingKey);
@@ -1173,13 +1178,26 @@ function play(item, fromStart, viaPlex) {
     (t) => (p.tracks = t),
     () => (p.tracks = [])
   );
-  // The intro's range, in seconds: Plex's marker once it comes, the show's learned one till then.
-  p.intro = item.type === 'episode' ? JSON.parse(localStorage.getItem(introKey(item)) || 'null') : null;
-  full.then((f) => {
-    const m = (f.Marker || []).filter((x) => x.type === 'intro')[0];
-    if (m) p.marker = p.intro = [m.startTimeOffset / 1000, m.endTimeOffset / 1000];
-  }, () => {});
-  skipIntro(false);
+  // The intro's range and where the credits start, in seconds: Plex's markers, else what
+  // scan.py found, else the show's learned intro till either comes. Up Next needs the episode after.
+  if (item.type === 'episode') {
+    p.intro = JSON.parse(localStorage.getItem(introKey(item)) || 'null');
+    full.then((f) => {
+      const of = (type) => (f.Marker || []).filter((x) => x.type === type)[0];
+      const m = of('intro');
+      const c = of('credits');
+      if (m) p.marker = p.intro = [m.startTimeOffset / 1000, m.endTimeOffset / 1000];
+      if (c) p.credits = c.startTimeOffset / 1000;
+    }, () => {});
+    getJson(MARKERS).then((all) => {
+      const s = all[item.ratingKey];
+      if (!s) return;
+      if (!p.marker && s[0] != null) p.scanned = p.intro = [s[0], s[1]];
+      if (p.credits == null && s[2] != null) p.credits = s[2];
+    }, () => {});
+    nextEpisode(item).then((n) => (p.next = n), () => {});
+  }
+  offer('');
   requestAnimationFrame(() => drawSubtitles(p));
   // The library stops drawing under the picture: on the TV its layers showed through the video
   // when the overlay came up, and it cost the TV a page of cards behind every frame. Hidden, not
@@ -1237,7 +1255,7 @@ function stop() {
   clearInterval(playing.timer);
   clearTimeout(seekTimer);
   seekTo = null;
-  skipIntro(false);
+  offer('');
   report('stopped');
   // The item's resume point as Plex now has it, so its card or page resumes from here without
   // fetching it again: cleared past about 90%, where Plex marks it watched.
@@ -1698,11 +1716,16 @@ function playerKey(k) {
   }
   if (k === 'back' || k === 'stop') return stop();
   if (k === 'up' || k === 'subs') return subtitleMenu();
-  // OK skips the intro while Skip Intro shows; Play/Pause still pauses.
-  if (k === 'enter' && $('skip-intro').classList.contains('in')) {
+  // OK takes the offer showing, Skip Intro or Up Next; Play/Pause still pauses.
+  if (k === 'enter' && playing.offer === 'intro') {
     playing.skipped = { at: Date.now(), range: playing.intro };
     v.currentTime = playing.intro[1];
-    return skipIntro(false);
+    return offer('');
+  }
+  if (k === 'enter' && playing.offer === 'next') {
+    const next = playing.next;
+    stop();
+    return play(next);
   }
   if (k === 'enter' || k === 'playpause') v.paused ? v.play() : v.pause();
   if (k === 'play') v.play();
@@ -1724,21 +1747,35 @@ function playerKey(k) {
   osd(jump);
 }
 
+// The NAS's copy of what scan.py found: { ratingKey: [introStart, introEnd, creditsStart] }.
+// ponytail: the NAS's address fixed; a setting if it moves.
+const MARKERS = 'http://192.168.1.16:8090/markers.json';
+
 // Skip Intro: shown while playback is inside the intro's range, which OK then jumps past.
-// Without Plex's markers, a show's range is learned once from its episodes: its first seek
+// Without Plex's markers or scan.py's, a show's range is learned once from its episodes: its first seek
 // forward early on (learnIntro()) saves it under "intro:<show's ratingKey>". After that only a
 // seek just after Skip Intro changes it, so scrubbing past an intro by hand leaves it be, and
 // Forget Intro on a card's menu (cardMenu()) clears it. It's only offered, never skipped to.
 const INTRO = 'intro:';
 const introKey = (a) => INTRO + (a.type === 'show' ? a.ratingKey : a.type === 'season' ? a.parentRatingKey : a.grandparentRatingKey);
-function skipIntro(on) {
-  $('skip-intro').classList.toggle('in', on);
+
+// Up Next: shown from where the credits start, which OK leaves for the next episode. Like Skip
+// Intro, only offered. offer() puts `text` on the key OK presses over the picture, or hides it.
+function offer(text) {
+  const o = $('offer');
+  o.classList.toggle('in', !!text);
+  if (text) o.querySelector('.key').textContent = text;
 }
 
-function introShows() {
-  const r = playing && playing.intro;
+function offers() {
+  const p = playing;
+  if (!p) return;
   const t = $('video').currentTime;
-  skipIntro(!!r && seekTo == null && t >= r[0] && t < r[1] - 1);
+  const r = p.intro;
+  const now = seekTo != null ? null : r && t >= r[0] && t < r[1] - 1 ? 'intro' : p.next && p.credits != null && t >= p.credits ? 'next' : null;
+  if (now === p.offer) return;
+  p.offer = now;
+  offer(now === 'intro' ? 'Skip Intro' : now === 'next' ? 'Up Next: ' + heading(p.next)[1] : '');
 }
 
 // The intro range, in seconds, a seek from `from` to `to` teaches, while the show has none
@@ -1758,7 +1795,7 @@ function learnFrom(from, to) {
   const r = learnIntro(from, to, p.skipped && Date.now() - p.skipped.at < 10000 ? p.skipped.range : null, !!p.intro);
   if (!r) return;
   p.skipped = null;
-  if (!p.marker) p.intro = r;
+  if (!p.marker && !p.scanned) p.intro = r;
   try {
     localStorage.setItem(introKey(p.item), JSON.stringify(r));
   } catch (e) {} // ponytail: storage full of subtitles, the show goes unlearned
@@ -2272,7 +2309,7 @@ function boot() {
   }
   // osd() draws the time as the overlay comes up; hidden, it needn't keep up.
   v.ontimeupdate = () => {
-    introShows();
+    offers();
     if ($('osd').classList.contains('in')) time();
   };
   v.onended = stop;

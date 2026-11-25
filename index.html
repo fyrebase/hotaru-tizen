@@ -287,11 +287,11 @@
     border-radius: 12px; background: rgba(0, 0, 0, .7); opacity: 0; transition: opacity .3s;
   }
   #flash.in { opacity: 1; }
-  /* Skip Intro (skipIntro() in app.js): a raised key above the seek bar's right end, ringed as
-     focused since OK presses it, fading in and out. */
-  #skip-intro { position: absolute; right: 80px; bottom: 160px; opacity: 0; transition: opacity .4s; }
-  #skip-intro.in { opacity: 1; }
-  #skip-intro .key { box-shadow: 0 0 0 4px rgba(255, 255, 255, .85); }
+  /* Skip Intro or Up Next (offer() in app.js): a raised key above the seek bar's right end,
+     ringed as focused since OK presses it, fading in and out. */
+  #offer { position: absolute; right: 80px; bottom: 160px; opacity: 0; transition: opacity .4s; }
+  #offer.in { opacity: 1; }
+  #offer .key { max-width: 900px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; box-shadow: 0 0 0 4px rgba(255, 255, 255, .85); }
 
   /* The subtitle list, and a card's menu. The track showing is the bright one with the check (DESIGN.md: a toggle
      that's on is lit, never a background). */
@@ -512,7 +512,7 @@
     <div id="osd"><span id="osd-clock" class="clock dim"></span><div id="osd-head"><div id="osd-art"><div class="art"><img id="osd-poster" alt=""></div></div><div id="osd-text"><div id="osd-title"></div><div id="osd-sub" class="dim"></div></div></div><div id="osd-bar"><span id="osd-time" class="dim"></span><div id="scrub" class="slider"><div id="scrub-fill" class="fill"></div><div id="scrub-knob" class="knob"></div></div></div></div>
     <div id="subs-line"><span id="subs" class="subs-box" hidden></span></div>
     <div id="flash"></div>
-    <div id="skip-intro"><span class="track"><span class="key">Skip Intro</span></span></div>
+    <div id="offer"><span class="track"><span class="key">Skip Intro</span></span></div>
   </div>
   <div id="spinner"><i></i></div>
   <div id="menu" hidden><div id="menu-art"></div><div id="menu-title" class="dim"></div><div id="menu-list"></div></div>
