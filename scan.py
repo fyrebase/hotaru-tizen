@@ -42,6 +42,9 @@ def fingerprint(file):
                               '-ar', '11025', '-f', 's16le', '-'], stdout=subprocess.PIPE)
     out = subprocess.run(['fpcalc', '-raw', '-rate', '11025', '-channels', '1', '-format', 's16le',
                           '-length', str(HEAD), '-'], stdin=audio.stdout, capture_output=True, text=True).stdout
+    # fpcalc stops at HEAD seconds; ffmpeg's -t can run a little past. Our end of the pipe left open, ffmpeg
+    # blocked on a full pipe forever (one episode stalled a run for 7 h). Closed, it gets EPIPE and exits.
+    audio.stdout.close()
     audio.wait()
     line = [l for l in out.splitlines() if l.startswith('FINGERPRINT=')]
     return [int(x) for x in line[0][12:].split(',')] if line and line[0][12:] else []
