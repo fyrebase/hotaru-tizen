@@ -1751,9 +1751,12 @@ function clock(s) {
 function time() {
   const v = $('video');
   const at = seekTo != null ? seekTo : v.currentTime;
-  $('osd-time').textContent = clock(at) + ' / ' + clock(v.duration);
+  // Plex's length where it has one: the player's runs long for HLS from Plex, or is open-ended.
+  const ms = playing && playing.item.duration;
+  const length = ms > 0 ? ms / 1000 : v.duration;
+  $('osd-time').textContent = clock(at) + ' / ' + clock(length);
   // The bar follows a seek still adding up, as the clock does.
-  const done = v.duration > 0 && v.duration < Infinity ? Math.min(100, (100 * at) / v.duration) + '%' : '0';
+  const done = length > 0 && length < Infinity ? Math.min(100, (100 * at) / length) + '%' : '0';
   $('scrub-fill').style.width = done;
   $('scrub-knob').style.left = done;
 }
